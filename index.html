@@ -1,0 +1,255 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Coffee to Convenience Store</title>
+
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: Arial, sans-serif;
+      background: #eeeeee;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    #panel {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      z-index: 10;
+      padding: 20px;
+      background: rgba(255, 255, 255, 0.92);
+      border-radius: 8px;
+    }
+
+    h2 {
+      font-size: 18px;
+      margin: 0 0 16px;
+    }
+
+    button {
+      padding: 10px 24px;
+      margin-right: 6px;
+      border: 1px solid #aaaaaa;
+      border-radius: 5px;
+      background: white;
+      cursor: pointer;
+    }
+
+    button.active {
+      background: #333333;
+      color: white;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    #status {
+      font-size: 13px;
+      color: #555555;
+      margin-top: 14px;
+    }
+  </style>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+
+<body>
+
+  <div id="panel">
+    <h2>Changes in the Urban Environment</h2>
+
+    <button id="now" class="active" disabled>Now</button>
+    <button id="past" disabled>Past</button>
+
+    <div id="status">Loading model...</div>
+  </div>
+
+  <script type="module">
+
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    // Scene
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xeeeeee);
+
+    // Camera
+    const camera = new THREE.PerspectiveCamera(
+      45,
+      window.innerWidth / window.innerHeight,
+      0.01,
+      1000
+    );
+
+    // Renderer
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true
+    });
+
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    document.body.appendChild(renderer.domElement);
+
+    // Controls
+    const controls = new OrbitControls(
+      camera,
+      renderer.domElement
+    );
+
+    controls.enableDamping = true;
+
+    // Lighting
+    const ambientLight = new THREE.AmbientLight(
+      0xffffff, 2.0
+    );
+
+    scene.add(ambientLight);
+
+    const directionalLight = new THREE.DirectionalLight(
+      0xffffff, 1.5
+    );
+
+    directionalLight.position.set(5, 10, 7);
+    scene.add(directionalLight);
+
+    // Model objects
+    let commonMesh;
+    let presentMesh;
+    let historicalMesh;
+
+    const nowButton = document.getElementById('now');
+    const pastButton = document.getElementById('past');
+    const status = document.getElementById('status');
+
+    // Load GLB
+    const loader = new GLTFLoader();
+
+    loader.load(
+      './mix%20model.glb',
+
+      function (gltf) {
+
+        const model = gltf.scene;
+        scene.add(model);
+
+        // Find objects by Blender object names
+        commonMesh = model.getObjectByName('Mesh_clean');
+        presentMesh = model.getObjectByName('Present_Mesh');
+        historicalMesh = model.getObjectByName('Historical_Mesh');
+
+        // Debug: display object names in console
+        model.traverse(function (object) {
+          console.log(object.name);
+        });
+
+        if (!commonMesh || !presentMesh || !historicalMesh) {
+          status.textContent = 'Error: Object names not found.';
+          console.error('Check Blender object names.');
+          return;
+        }
+
+        // Fit camera to model
+        const box = new THREE.Box3().setFromObject(model);
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+
+        const maxDim = Math.max(size.x, size.y, size.z);
+
+        camera.position.set(
+          center.x + maxDim * 0.7,
+          center.y + maxDim * 0.4,
+          center.z + maxDim * 1.5
+        );
+
+        controls.target.copy(center);
+        controls.update();
+
+        nowButton.disabled = false;
+        pastButton.disabled = false;
+
+        showNow();
+      },
+
+      undefined,
+
+      function (error) {
+        status.textContent = 'Failed to load GLB model.';
+        console.error(error);
+      }
+    );
+
+    // Present
+    function showNow() {
+
+      commonMesh.visible = true;
+      presentMesh.visible = true;
+      historicalMesh.visible = false;
+
+      nowButton.classList.add('active');
+      pastButton.classList.remove('active');
+
+      status.textContent = '現在：7-Eleven';
+    }
+
+    // Historical
+    function showPast() {
+
+      commonMesh.visible = true;
+      presentMesh.visible = false;
+      historicalMesh.visible = true;
+
+      nowButton.classList.remove('active');
+      pastButton.classList.add('active');
+
+      status.textContent = '過去：DOUTOR COFFEE';
+    }
+
+    nowButton.addEventListener('click', showNow);
+    pastButton.addEventListener('click', showPast);
+
+    // Window resize
+    window.addEventListener('resize', function () {
+
+      camera.aspect =
+        window.innerWidth / window.innerHeight;
+
+      camera.updateProjectionMatrix();
+
+      renderer.setSize(
+        window.innerWidth,
+        window.innerHeight
+      );
+    });
+
+    // Animation
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+  </script>
+
+</body>
+</html>
